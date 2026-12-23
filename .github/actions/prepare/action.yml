@@ -1,0 +1,95 @@
+name: Prepare a WordKu build
+description: >-
+  Check out WordKu at the commit the version job resolved, with the fonts, proofing data and
+  translations it pins, and export the variables its packaging scripts read.
+inputs:
+  sha:
+    description: The andriyanto/wordku commit to build
+    required: true
+  version:
+    description: The version being built (WordKu's [workspace.package] version)
+    required: true
+  date:
+    description: The build date, YYYY-MM-DD
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check out WordKu
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: andriyanto/wordku
+        ref: ${{ inputs.sha }}
+        path: wordku
+        persist-credentials: false
+
+    # WordKu pins its data in wordku-support.rev (one andriyanto/wordku-support commit). Older
+    # commits pinned craft-i18n.rev and a craft-fonts commit instead; those are still built.
+    - name: Read the data pins
+      id: pins
+      shell: bash
+      working-directory: wordku
+      run: |
+        sha40='^[0-9a-f]{40}$'
+        if [ -f wordku-support.rev ]; then
+          rev=$(tr -d '[:space:]' < wordku-support.rev)
+          [[ "$rev" =~ $sha40 ]] || { echo "::error::wordku-support.rev is not one commit SHA"; exit 1; }
+          echo "support=$rev" >> "$GITHUB_OUTPUT"
+        else
+          rev=$(tr -d '[:space:]' < craft-i18n.rev)
+          [[ "$rev" =~ $sha40 ]] || { echo "::error::craft-i18n.rev is not one commit SHA"; exit 1; }
+          echo "i18n=$rev" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Check out wordku-support
+      if: steps.pins.outputs.support != ''
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: andriyanto/wordku-support
+        ref: ${{ steps.pins.outputs.support }}
+        path: support
+        persist-credentials: false
+
+    - name: Check out craft-i18n (older WordKu commits)
+      if: steps.pins.outputs.i18n != ''
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: storytold/craft-i18n
+        ref: ${{ steps.pins.outputs.i18n }}
+        path: craft-i18n
+        persist-credentials: false
+
+    # The craft-fonts commit those older WordKu commits were released with.
+    - name: Check out craft-fonts (older WordKu commits)
+      if: steps.pins.outputs.i18n != ''
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: storytold/craft-fonts
+        ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+        path: craft-fonts
+        persist-credentials: false
+
+    - name: Export the build variables
+      shell: bash
+      env:
+        SUPPORT: ${{ steps.pins.outputs.support }}
+        VERSION: ${{ inputs.version }}
+        DATE: ${{ inputs.date }}
+        SHA: ${{ inputs.sha }}
+      run: |
+        if [ -n "$SUPPORT" ]; then
+          fonts="$GITHUB_WORKSPACE/support"; i18n="$GITHUB_WORKSPACE/support"
+        else
+          fonts="$GITHUB_WORKSPACE/craft-fonts"; i18n="$GITHUB_WORKSPACE/craft-i18n"
+        fi
+        {
+          # A release must embed the fonts and the translations: without them the build fails.
+          echo "CRAFT_FONTS_DIR=$fonts"
+          echo "CRAFT_FONTS_REQUIRED=1"
+          echo "CRAFT_I18N_DIR=$i18n"
+          echo "CRAFT_I18N_REQUIRED=1"
+          # What WordKu's packaging/env.sh reads (the About window shows them).
+          echo "WORDCRAFT_VERSION=$VERSION"
+          echo "WORDCRAFT_BUILD_DATE=$DATE"
+          echo "WORDCRAFT_BUILD_SHA=$SHA"
+        } >> "$GITHUB_ENV"
