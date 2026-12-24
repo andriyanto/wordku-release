@@ -21,3 +21,11 @@ WordKu's source is at [andriyanto/wordku](https://github.com/andriyanto/wordku).
 proofing data and translations it pins (andriyanto/wordku-support) and leaves a **draft**
 release here. The owner reviews it, writes the notes and publishes it. Nothing is published
 automatically.
+
+## Releases from before this repository
+
+WordKu's releases up to v1.4.0 were published in andriyanto/wordku. The workflow
+`.github/workflows/import-releases.yml` ("Import releases from wordku" in the Actions tab)
+copies them here with their files, titles and notes, checking every file against its size and
+`SHA256SUMS.txt` before it publishes a release. Each imported release says in its notes where it
+came from and when it was first published.
