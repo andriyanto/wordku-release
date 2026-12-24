@@ -1,0 +1,102 @@
+# Copy the releases of andriyanto/wordku (where they were published until December 2026) to this
+# repository: every file, the title and the notes.
+#
+# Run it from the Actions tab ("Run workflow"). It takes the releases oldest first. For each it
+# downloads the files, checks them against the sizes GitHub lists and against SHA256SUMS.txt,
+# makes a draft here with the same tag, title and notes, uploads the files, checks that what is
+# here matches what was there, and only then publishes it. A release that is already published
+# here with the same files is left alone, so the run can be repeated; a draft left by a run that
+# failed is made again.
+#
+# The notes are kept as they were. Two things are added: a bare "#12" becomes
+# "andriyanto/wordku#12" (here it would point at the wrong repository), and a last line says
+# where the release came from and when it was first published (GitHub dates a release by when it
+# is published here).
+#
+# The tag is made on this repository's main branch: the source a release was built from is the
+# same tag in andriyanto/wordku, which the added line links.
+name: Import releases from wordku
+
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: "Tags to import, separated by spaces (empty: every release of wordku)"
+        type: string
+        default: ""
+      latest:
+        description: "The tag shown as the latest release"
+        type: string
+        default: "v1.4.0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: import-releases
+  cancel-in-progress: false
+
+jobs:
+  import:
+    name: Import
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SRC: andriyanto/wordku
+      DST: ${{ github.repository }}
+      TAGS: ${{ inputs.tags }}
+      LATEST: ${{ inputs.latest }}
+    steps:
+      - name: Copy the releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/import"; mkdir -p "$work"
+          gh api --paginate "repos/$SRC/releases?per_page=100" | jq -s 'add | map(select(.draft | not)) | sort_by(.published_at)' > "$work/source.json"
+          if [ -n "$TAGS" ]; then wanted="$TAGS"; else wanted="$(jq -r '.[].tag_name' "$work/source.json" | tr '\n' ' ')"; fi
+          # The files of a release as "size name" lines, sorted.
+          files() { jq -r '.assets[] | "\(.size) \(.name)"' | sort; }
+          failed=""
+          for tag in $wanted; do
+            echo "::group::$tag"
+            d="$work/$tag"; rm -rf "$d"; mkdir -p "$d"
+            jq --arg t "$tag" '.[] | select(.tag_name == $t)' "$work/source.json" > "$d.json"
+            if [ ! -s "$d.json" ]; then echo "::error::$SRC has no published release $tag"; failed="$failed $tag"; echo "::endgroup::"; continue; fi
+            files < "$d.json" > "$d.old"
+            gh api --paginate "repos/$DST/releases?per_page=100" | jq -s --arg t "$tag" 'add | map(select(.tag_name == $t)) | .[0] // empty' > "$d.here.json"
+            if [ -s "$d.here.json" ]; then
+              if [ "$(jq -r .draft "$d.here.json")" = "false" ]; then
+                if files < "$d.here.json" | cmp -s - "$d.old"; then echo "$tag is here already, with the same files."; else echo "::error::$tag is published here with other files; it is left as it is."; failed="$failed $tag"; fi
+                echo "::endgroup::"; continue
+              fi
+              echo "A draft of $tag is left from an earlier run: it is made again."
+              gh api -X DELETE "repos/$DST/releases/$(jq -r .id "$d.here.json")"
+            fi
+            gh release download "$tag" -R "$SRC" -D "$d"
+            ( cd "$d" && for f in *; do printf '%s %s\n' "$(stat -c %s "$f")" "$f"; done | sort ) > "$d.got"
+            if ! cmp -s "$d.got" "$d.old"; then echo "::error::$tag: the downloaded files differ from the release's list"; diff "$d.old" "$d.got" || true; failed="$failed $tag"; echo "::endgroup::"; continue; fi
+            if [ -f "$d/SHA256SUMS.txt" ]; then ( cd "$d" && sha256sum -c --quiet SHA256SUMS.txt ); echo "Checksums match SHA256SUMS.txt."; fi
+            name="$(jq -r .name "$d.json")"
+            published="$(jq -r '.published_at | sub("T"; " ") | sub("Z"; " UTC")' "$d.json")"
+            commit="$(gh api "repos/$SRC/commits/$tag" --jq '.sha[0:8]')"
+            jq -r '.body // ""' "$d.json" | sed -E 's/(^|[^/[:alnum:]])#([0-9]+)/\1andriyanto\/wordku#\2/g' > "$d.md"
+            # shellcheck disable=SC2016  # The backticks are Markdown's, not a command.
+            printf '\n\n---\nRilis ini dipindahkan dari [andriyanto/wordku](https://github.com/andriyanto/wordku), tempat kode sumbernya: tag [`%s`](https://github.com/andriyanto/wordku/tree/%s) (commit `%s`). Terbit pertama kali pada %s. Berkasnya sama seperti saat terbit; `SHA256SUMS.txt` memuat checksum-nya.\n' "$tag" "$tag" "$commit" "$published" >> "$d.md"
+            gh release create "$tag" -R "$DST" --draft --target "${{ github.event.repository.default_branch }}" --title "$name" --notes-file "$d.md"
+            gh release upload "$tag" -R "$DST" "$d"/*
+            gh api --paginate "repos/$DST/releases?per_page=100" | jq -s --arg t "$tag" 'add | map(select(.tag_name == $t)) | .[0]' > "$d.new.json"
+            if ! files < "$d.new.json" | cmp -s - "$d.old" || [ "$(jq -r '[.assets[] | select(.state != "uploaded")] | length' "$d.new.json")" != "0" ]; then
+              echo "::error::$tag: what was uploaded differs from the release in $SRC; it stays a draft."; failed="$failed $tag"; echo "::endgroup::"; continue
+            fi
+            if [ "$tag" = "$LATEST" ]; then latest=true; else latest=false; fi
+            gh release edit "$tag" -R "$DST" --draft=false --latest="$latest"
+            echo "$tag is published here: $(wc -l < "$d.old") files."
+            rm -rf "$d"
+            echo "::endgroup::"
+          done
+          {
+            echo "### Releases here now"
+            gh api --paginate "repos/$DST/releases?per_page=100" | jq -rs 'add | sort_by(.tag_name) | .[] | "- \(.tag_name): \(.name), \(.assets | length) files\(if .draft then " (draft)" else "" end)"'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$failed" ]; then echo "::error::Not imported:$failed"; exit 1; fi
