@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/wordku.png" alt="Jendela WordKu dengan tab Home terbuka di atas dokumen contoh" width="100%">
+  <img src="docs/images/wordku.png" alt="Jendela WordKu di Windows: laporan dengan daftar isi di tengah, dan panel AI Agent di kanan" width="100%">
 </p>
 
 *WordKu is a free, open-source word processor for Windows, macOS and Linux. Download it from
@@ -68,14 +68,20 @@ baru dari halaman ini.
 ## Yang bisa dilakukan
 
 - **Menulis dan menata:** gaya, daftar bertingkat, tabel, kolom, header dan footer, halaman sampul.
-- **Referensi:** daftar isi, catatan kaki, sitasi, dan daftar pustaka.
+- **Referensi:** daftar isi, catatan kaki, sitasi, daftar pustaka, dan indeks.
+- **Visual:** gambar, grafik, bentuk, SmartArt, dan rumus matematika.
+- **Surat massal:** surat, amplop, dan label dari daftar penerima.
 - **Formula:** menghitung rumus di dalam dokumen, dengan variabel, fungsi matematika, dan satuan SI.
 - **Canvas:** sketsa dan diagram di atas kertas milimeter, dengan simbol teknik sipil dan kelistrikan.
 - **Meninjau:** ejaan, komentar, lacak perubahan, dan perbandingan dokumen.
 - **Berkas:** membaca dan menulis `.docx`, `.odt`, `.rtf`, `.html`, `.md`, `.tex`, dan `.txt`, serta
   ekspor PDF.
+- **Perlindungan:** kata sandi dokumen, pembatasan penyuntingan, dan pemulihan dokumen yang belum
+  disimpan.
 - **AI Agent (opsional):** meminta bantuan Claude untuk membaca dan mengubah dokumen. Fitur ini
   memerlukan Claude Code dan akun Claude atau API key Anda sendiri.
+
+Yang belum tersedia antara lain dikte suara, terjemahan, video dan gambar daring, serta add-in.
 
 Dokumen Anda tetap di komputer Anda, kecuali yang Anda minta dikerjakan oleh AI Agent.
 Selengkapnya ada di bagian [Privasi](https://github.com/andriyanto/wordku#privasi).
